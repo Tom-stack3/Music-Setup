@@ -13,8 +13,13 @@ if ! command -v spotdl &> /dev/null; then
     exit 1
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Python that spotdl is installed with, needed by spotdl-cached.py
+SPOTDL_PYTHON="$(head -n 1 "$(command -v spotdl)" | sed 's/^#!//; s/ .*//')"
+
 # Go back from music-setup folder
-cd ..
+cd "$SCRIPT_DIR/.." || exit 1
 echo "Working from directory: $PWD"
 
 # Check config file
@@ -23,8 +28,8 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
     exit 1
 fi
 
-# Sync playlists
-while read -r line; do
+# Sync playlists (the config is read on fd 3, so spotdl prompts can read the keyboard)
+while read -r line <&3 || [[ -n "$line" ]]; do
     [[ -z "$line" || "$line" =~ ^# ]] && continue
 
     # sleep 10
@@ -49,10 +54,10 @@ while read -r line; do
 
         if [[ ! -f "$spotdl_file_name" ]]; then
             echo "[+] Spotdl sync file '$spotdl_file_name' not found"
-            spotdl --sync-without-deleting --bitrate "$BITRATE" --save-file "$spotdl_file_name" sync "$playlist_url"
+            spotdl --prompt-missing --scan-for-songs --sync-without-deleting --bitrate "$BITRATE" --save-file "$spotdl_file_name" sync "$playlist_url"
         else
             echo "[+] Using Spotdl sync file '$spotdl_file_name' found"
-            spotdl --sync-without-deleting --bitrate "$BITRATE" sync "$spotdl_file_name"
+            "$SPOTDL_PYTHON" "$SCRIPT_DIR/spotdl-cached.py" --prompt-missing --scan-for-songs --sync-without-deleting --bitrate "$BITRATE" sync "$spotdl_file_name"
         fi
         exit_code=$?
 
@@ -71,4 +76,8 @@ while read -r line; do
     fi
 
     echo
-done < "$CONFIG_FILE"
+done 3< "$CONFIG_FILE"
+
+# Update the playlist files, in Spotify order
+echo "[+] Generating m3u8 files..."
+"$SCRIPT_DIR/gen-m3u8-files.sh"
